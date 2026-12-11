@@ -1,24 +1,16 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { articleSchema } from "@/lib/validation/article";
 import { requireAdminSession, formErrorFromIssues } from "@/lib/actions/admin-guard";
 import { AdminFormState, formActionError } from "@/lib/form-state";
+import { applyUrlPolicy, revalidateLocalePaths } from "@/lib/seo-actions";
 
 export type ArticleFormState = AdminFormState;
 
 function revalidateArticlePages(slug?: string) {
-  revalidatePath("/admin/articles");
-  revalidatePath("/blog");
-  revalidatePath("/en/blog");
-  if (slug) {
-    revalidatePath(`/blog/${slug}`);
-    revalidatePath(`/en/blog/${slug}`);
-  }
-  revalidatePath("/");
-  revalidatePath("/en");
+  revalidateLocalePaths(slug ? [`/blog/${slug}`] : ["/blog"]);
 }
 
 export async function createArticle(
@@ -38,6 +30,17 @@ export async function createArticle(
   const slugTaken = await prisma.article.findUnique({ where: { slug: articleFields.slug } });
   if (slugTaken) {
     return formActionError({ slug: "این نامک قبلاً استفاده شده است." }, formData);
+  }
+
+  const publishesNow = new Date(publishedAt) <= new Date();
+  if (
+    !(await applyUrlPolicy({
+      entity: "article",
+      newPaths: [`/blog/${articleFields.slug}`],
+      gone: !publishesNow,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
   }
 
   await prisma.article.create({
@@ -72,9 +75,36 @@ export async function updateArticle(
   const { titleFa, excerptFa, bodyFa, titleEn, excerptEn, bodyEn, publishedAt, ...articleFields } =
     parsed.data;
 
+  const existing = await prisma.article.findUnique({
+    where: { id },
+    select: { slug: true, publishedAt: true },
+  });
+  if (!existing) {
+    return formActionError({ slug: "مقاله یافت نشد." }, formData);
+  }
+
   const slugOwner = await prisma.article.findUnique({ where: { slug: articleFields.slug } });
   if (slugOwner && slugOwner.id !== id) {
     return formActionError({ slug: "این نامک قبلاً استفاده شده است." }, formData);
+  }
+
+  // A future publishedAt means "unpublished" on the public site, so it gets a
+  // real 410 rather than a soft 404 (and is cleared when brought forward again).
+  const now = new Date();
+  const wasPublished = existing.publishedAt <= now;
+  const publishesNow = new Date(publishedAt) <= now;
+  const paths = [`/blog/${existing.slug}`, `/blog/${articleFields.slug}`];
+
+  if (
+    !(await applyUrlPolicy({
+      entity: "article",
+      id,
+      oldPaths: paths,
+      newPaths: [`/blog/${articleFields.slug}`, `/blog/${articleFields.slug}`],
+      gone: wasPublished && !publishesNow,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
   }
 
   await prisma.article.update({
@@ -99,12 +129,23 @@ export async function updateArticle(
     },
   });
 
-  revalidateArticlePages(articleFields.slug);
+  revalidateLocalePaths(paths);
   redirect("/admin/articles");
 }
 
 export async function deleteArticle(id: string): Promise<void> {
   await requireAdminSession();
+  const article = await prisma.article.findUnique({
+    where: { id },
+    select: { slug: true },
+  });
+  if (!article) return;
+
+  await applyUrlPolicy({
+    entity: "article",
+    id,
+    oldPaths: [`/blog/${article.slug}`],
+    gone: true,
+  });
   await prisma.article.delete({ where: { id } });
-  revalidateArticlePages();
 }

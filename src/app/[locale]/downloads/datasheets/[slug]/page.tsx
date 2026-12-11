@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { pickLocaleField } from "@/lib/i18n/pick";
 import type { AppLocale } from "@/lib/i18n/routing";
@@ -9,6 +9,8 @@ import { Link } from "@/lib/i18n/navigation";
 import { DatasheetContent } from "@/components/datasheets/datasheet-content";
 import { DatasheetPartCard } from "@/components/datasheets/datasheet-part-card";
 import { Reveal } from "@/components/motion/reveal";
+import { movedTarget } from "@/lib/url-records";
+import { BreadcrumbJsonLd } from "@/components/breadcrumb-json-ld";
 
 async function getPart(slug: string) {
   return getTopLevelDatasheetPart(slug);
@@ -28,7 +30,7 @@ export async function generateMetadata({
   const description = pickLocaleField(part.excerptFa, part.excerptEn, appLocale) ?? undefined;
 
   return {
-    alternates: buildAlternates(`/downloads/datasheets/${slug}`),
+    alternates: buildAlternates(`/downloads/datasheets/${slug}`, locale),
     title,
     description,
     openGraph: {
@@ -58,8 +60,14 @@ export default async function DatasheetPartPage({
 
   const part = await getPart(slug);
   if (!part) {
+    const moved = await movedTarget(`/downloads/datasheets/${slug}`, locale);
+    if (moved) permanentRedirect(moved);
     notFound();
   }
+
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const prefix = locale === "en" ? "/en" : "";
+  const partTitle = pickLocaleField(part.titleFa, part.titleEn, appLocale);
 
   const isFamily = part.children.length > 0;
   const eyebrow = isFamily
@@ -72,6 +80,15 @@ export default async function DatasheetPartPage({
 
   return (
     <>
+      <BreadcrumbJsonLd
+        items={[
+          {
+            name: isFa ? "دیتاشیت و مستندات" : "Datasheets & Docs",
+            url: `${siteUrl}${prefix}/downloads/datasheets`,
+          },
+          { name: partTitle },
+        ]}
+      />
       <nav
         aria-label={isFa ? "مسیر صفحه" : "Breadcrumb"}
         className="bg-pishnam-navy-900/95 text-pishnam-off-white/70 border-b border-white/10"

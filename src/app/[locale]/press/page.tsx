@@ -17,7 +17,7 @@ export async function generateMetadata({
   const { locale } = await params;
   const isFa = locale === "fa";
   return {
-    alternates: buildAlternates("/press"),
+    alternates: buildAlternates("/press", locale),
     title: isFa ? "پیشنام در رسانه" : "Pishnam in the Media",
     description: isFa
       ? "گزارش‌ها و خبرهای رسانه‌ای درباره پیشنام."

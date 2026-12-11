@@ -83,6 +83,37 @@ enum AdminRole {
   editor
 }
 
+// URL hygiene records. `path` is always locale-neutral (no /en prefix), e.g.
+// "/courses/old-slug" or "/downloads/datasheets/lcd/16x2". One row per path:
+// either a permanent redirect to a new path, or a 410 "gone" tombstone left
+// behind by a delete/unpublish. See docs/07-seo-guidelines.md.
+enum UrlRecordKind {
+  REDIRECT
+  GONE
+}
+
+model UrlRecord {
+  id String @id @default(cuid())
+
+  path String @unique
+
+  kind UrlRecordKind @default(REDIRECT)
+
+  // Final target for REDIRECT (chains are collapsed on write, so this never
+  // points at another REDIRECT). Null for GONE.
+  targetPath String?
+
+  // "<entity>:<id>", e.g. "course:abc". Lets an item take back its own old
+  // slug without tripping the "slug collides with a redirect" guard.
+  ownerKey String?
+
+  createdAt DateTime @default(now())
+
+  @@index([kind])
+  @@index([targetPath])
+  @@index([ownerKey])
+}
+
 enum TeamMemberGender {
   MALE // آقا
   FEMALE // خانم
@@ -724,6 +755,9 @@ model Article {
   coverImage   String
   tags         String[]
   publishedAt  DateTime
+  // Drives sitemap <lastmod>: publishedAt is the *original* publication date
+  // and must not move when an editor corrects a typo (see docs/07-seo-guidelines.md).
+  updatedAt    DateTime             @updatedAt
   translations ArticleTranslation[]
 
   @@index([publishedAt])

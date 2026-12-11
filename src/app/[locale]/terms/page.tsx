@@ -11,7 +11,11 @@ export async function generateMetadata({
   const { locale } = await params;
   return {
     title: locale === "fa" ? "قوانین و مقررات" : "Terms of Service",
-    alternates: buildAlternates("/terms"),
+    description:
+      locale === "fa"
+        ? "شرایط استفاده از محتوای دانلودی، ثبت\u200cنام در دوره‌ها و قوانین کلی استفاده از وب\u200cسایت پیشنام."
+        : "Terms for using Pishnam's downloadable resources, enrolling in courses, and using the site in general.",
+    alternates: buildAlternates("/terms", locale),
   };
 }
 

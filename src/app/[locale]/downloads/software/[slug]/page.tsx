@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { pickLocaleField } from "@/lib/i18n/pick";
@@ -13,6 +13,8 @@ import { TiltCard } from "@/components/motion/tilt-card";
 import { CardHoverRule, cardHoverClass, cardHoverIconClass } from "@/components/motion/card-hover";
 import { cn } from "@/lib/utils";
 import { ReleaseDownloadButton } from "@/components/software/release-download-button";
+import { movedTarget } from "@/lib/url-records";
+import { JsonLd } from "@/components/json-ld";
 
 async function getProduct(slug: string) {
   return prisma.softwareProduct.findUnique({
@@ -36,7 +38,7 @@ export async function generateMetadata({
     pickLocaleField(product.descriptionFa, product.descriptionEn, appLocale) ?? undefined;
 
   return {
-    alternates: buildAlternates(`/downloads/software/${slug}`),
+    alternates: buildAlternates(`/downloads/software/${slug}`, locale),
     title,
     description,
     openGraph: {
@@ -66,14 +68,42 @@ export default async function SoftwareProductPage({
 
   const product = await getProduct(slug);
   if (!product) {
+    const moved = await movedTarget(`/downloads/software/${slug}`, locale);
+    if (moved) permanentRedirect(moved);
     notFound();
   }
 
   const title = pickLocaleField(product.titleFa, product.titleEn, appLocale);
   const description = pickLocaleField(product.descriptionFa, product.descriptionEn, appLocale);
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const productUrl = `${siteUrl}${locale === "en" ? "/en" : ""}/downloads/software/${slug}`;
+  const platforms: Record<string, string> = {
+    WINDOWS: "Windows",
+    MACOS: "macOS",
+    LINUX: "Linux",
+    WEB: "Web",
+    ANDROID: "Android",
+    IOS: "iOS",
+  };
+  const operatingSystem = [
+    ...new Set(product.releases.map((release) => platforms[release.platform]).filter(Boolean)),
+  ].join(", ");
 
   return (
     <>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "SoftwareApplication",
+          name: title,
+          description: description || undefined,
+          image: product.image,
+          url: productUrl,
+          applicationCategory: "EducationalApplication",
+          operatingSystem: operatingSystem || undefined,
+          author: { "@type": "Organization", name: "Pishnam", url: siteUrl },
+        }}
+      />
       <div className="bg-pishnam-navy-900 relative h-64 w-full sm:h-80">
         <Image
           src={product.image}

@@ -16,7 +16,7 @@ export async function generateMetadata({
   const { locale } = await params;
   const isFa = locale === "fa";
   return {
-    alternates: buildAlternates("/downloads/datasheets"),
+    alternates: buildAlternates("/downloads/datasheets", locale),
     title: isFa ? DATASHEETS_DOWNLOAD_TILE.labelFa : DATASHEETS_DOWNLOAD_TILE.labelEn,
     description: isFa
       ? "دیتاشیت، پین‌اوت، ویدیو و نمونه کد قطعات مورد استفاده در دوره‌ها و مسابقات پیشنام."

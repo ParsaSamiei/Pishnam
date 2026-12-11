@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { buildAlternates } from "@/lib/i18n/alternates";
 import Image from "next/image";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import type { AppLocale } from "@/lib/i18n/routing";
 import { formatDate } from "@/lib/format";
 import { RichText } from "@/components/rich-text";
 import { JsonLd } from "@/components/json-ld";
+import { movedTarget } from "@/lib/url-records";
 
 async function getArticle(slug: string, locale: AppLocale) {
   return prisma.article.findUnique({
@@ -27,7 +28,7 @@ export async function generateMetadata({
   if (!translation) return {};
 
   return {
-    alternates: buildAlternates(`/blog/${slug}`),
+    alternates: buildAlternates(`/blog/${slug}`, locale),
     title: translation.title,
     description: translation.excerpt,
     openGraph: {
@@ -59,19 +60,30 @@ export default async function ArticleDetailPage({
   const translation = article?.translations[0];
 
   if (!article || !translation) {
+    const moved = await movedTarget(`/blog/${slug}`, locale);
+    if (moved) permanentRedirect(moved);
     notFound();
   }
+
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const articleUrl = `${siteUrl}${locale === "en" ? "/en" : ""}/blog/${slug}`;
 
   return (
     <>
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "NewsArticle",
+          "@type": "BlogPosting",
           headline: translation.title,
           description: translation.excerpt,
           image: article.coverImage,
           datePublished: article.publishedAt.toISOString(),
+          dateModified: article.updatedAt.toISOString(),
+          mainEntityOfPage: articleUrl,
+          url: articleUrl,
+          inLanguage: locale,
+          author: { "@type": "Organization", name: "Pishnam", url: siteUrl },
+          publisher: { "@type": "Organization", name: "Pishnam", url: siteUrl },
         }}
       />
       <article className="mx-auto max-w-3xl px-4 py-12 sm:px-6 lg:px-8">

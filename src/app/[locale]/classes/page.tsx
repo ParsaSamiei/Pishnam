@@ -20,7 +20,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   return {
-    alternates: buildAlternates("/classes"),
+    alternates: buildAlternates("/classes", locale),
     title: locale === "fa" ? "کلاس‌های حضوری" : "In-Person Classes",
     description:
       locale === "fa"

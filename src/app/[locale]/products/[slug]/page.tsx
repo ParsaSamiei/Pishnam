@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { pickLocaleField } from "@/lib/i18n/pick";
@@ -8,6 +8,8 @@ import { Link } from "@/lib/i18n/navigation";
 import { buildAlternates } from "@/lib/i18n/alternates";
 import { ProductContent } from "@/components/products/product-content";
 import { ArrowRight } from "lucide-react";
+import { movedTarget } from "@/lib/url-records";
+import { JsonLd } from "@/components/json-ld";
 
 export async function generateMetadata({
   params,
@@ -37,7 +39,7 @@ export async function generateMetadata({
   return {
     title,
     description: description || undefined,
-    alternates: buildAlternates(`/products/${slug}`),
+    alternates: buildAlternates(`/products/${slug}`, locale),
     openGraph: {
       title,
       description: description || undefined,
@@ -83,6 +85,8 @@ export default async function ProductDetailPage({
   });
 
   if (!product) {
+    const moved = await movedTarget(`/products/${slug}`, locale);
+    if (moved) permanentRedirect(moved);
     notFound();
   }
 
@@ -92,8 +96,44 @@ export default async function ProductDetailPage({
   const courseTitleEn =
     relatedCourse?.translations.find((t) => t.locale === "en")?.title ?? relatedCourse?.slug;
 
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const productUrl = `${siteUrl}${locale === "en" ? "/en" : ""}/products/${slug}`;
+  const schemaTitle = pickLocaleField(product.titleFa, product.titleEn, appLocale);
+  const schemaDescription = pickLocaleField(product.excerptFa, product.excerptEn, appLocale);
+  // The admin currency field is display-only free text. Only emit an Offer
+  // when it maps to a real ISO code — a made-up currency invalidates the schema.
+  const currencyLabel = pickLocaleField(product.currencyFa, product.currencyEn, appLocale);
+  const isoCurrency = /dollar|دلار/i.test(currencyLabel ?? "")
+    ? "USD"
+    : /toman|ریال|rial|تومان/i.test(currencyLabel ?? "")
+      ? "IRR"
+      : null;
+
   return (
     <>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Product",
+          name: schemaTitle,
+          description: schemaDescription || undefined,
+          image: product.image,
+          sku: product.slug,
+          url: productUrl,
+          brand: { "@type": "Organization", name: "Pishnam", url: siteUrl },
+          ...(product.price != null && isoCurrency
+            ? {
+                offers: {
+                  "@type": "Offer",
+                  price: product.price,
+                  priceCurrency: isoCurrency,
+                  availability: "https://schema.org/InStock",
+                  url: productUrl,
+                },
+              }
+            : {}),
+        }}
+      />
       <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
         <Link
           href="/products"

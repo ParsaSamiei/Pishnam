@@ -16,8 +16,12 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   return {
-    alternates: buildAlternates("/about-us/achievements"),
+    alternates: buildAlternates("/about-us/achievements", locale),
     title: locale === "fa" ? "افتخارات و جوایز" : "Achievements & Awards",
+    description:
+      locale === "fa"
+        ? "دستاوردهای تیم پیشنام در مسابقات ملی و بین\u200cالمللی رباتیک، از جمله روبوکاپ و مسابقات دانش\u200cآموزی."
+        : "Pishnam team results at national and international robotics competitions, including RoboCup and student championships.",
   };
 }
 

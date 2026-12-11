@@ -436,6 +436,7 @@ model Article {
   coverImage   String
   tags         String[]
   publishedAt  DateTime
+  updatedAt    DateTime // sitemap <lastmod>; moves on edits, unlike publishedAt
   translations ArticleTranslation[]
 }
 
@@ -449,6 +450,28 @@ model ArticleTranslation {
   body      String
 
   @@unique([articleId, locale])
+}
+
+// URL hygiene. One row per locale-neutral public path: a permanent redirect
+// (REDIRECT + targetPath) or a 410 tombstone (GONE). Written by the admin
+// actions via src/lib/seo-actions.ts, read by the [slug] pages and src/proxy.ts.
+// `ownerKey` is "<entity>:<id>" so an item can reclaim its own old slug.
+enum UrlRecordKind {
+  REDIRECT
+  GONE
+}
+
+model UrlRecord {
+  id         String        @id @default(cuid())
+  path       String        @unique // e.g. "/courses/old-slug", no /en prefix
+  kind       UrlRecordKind @default(REDIRECT)
+  targetPath String?       // final target; chains are collapsed on write
+  ownerKey   String?
+  createdAt  DateTime      @default(now())
+
+  @@index([kind])
+  @@index([targetPath])
+  @@index([ownerKey])
 }
 
 model JobPosting {

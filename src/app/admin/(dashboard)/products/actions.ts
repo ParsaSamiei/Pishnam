@@ -1,12 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { productSchema } from "@/lib/validation/product";
 import { resolveAparatThumbnail } from "@/lib/aparat";
 import { requireAdminSession, formErrorFromIssues } from "@/lib/actions/admin-guard";
 import { AdminFormState, formActionError } from "@/lib/form-state";
+import { applyUrlPolicy, revalidateLocalePaths } from "@/lib/seo-actions";
 
 export type ProductFormState = AdminFormState;
 
@@ -18,14 +18,7 @@ function parseProductForm(formData: FormData) {
 }
 
 function revalidateProductPages(slug?: string) {
-  revalidatePath("/admin/products");
-  revalidatePath("/admin/product-tags");
-  revalidatePath("/products");
-  revalidatePath("/en/products");
-  if (slug) {
-    revalidatePath(`/products/${slug}`);
-    revalidatePath(`/en/products/${slug}`);
-  }
+  revalidateLocalePaths(slug ? [`/products/${slug}`] : ["/products"]);
 }
 
 async function assertTagIdsExist(tagIds: string[]) {
@@ -97,6 +90,16 @@ export async function createProduct(
     return formActionError({ slug: "این نامک قبلاً استفاده شده است." }, formData);
   }
 
+  if (
+    !(await applyUrlPolicy({
+      entity: "product",
+      newPaths: [`/products/${fields.slug}`],
+      gone: !fields.active,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
+  }
+
   const resolvedVideos = await withResolvedVideoThumbnails(videos);
 
   await prisma.product.create({
@@ -128,7 +131,7 @@ export async function updateProduct(
 
   const existing = await prisma.product.findUnique({
     where: { id },
-    select: { id: true, slug: true },
+    select: { id: true, slug: true, active: true },
   });
   if (!existing) {
     return formActionError({ slug: "محصول یافت نشد." }, formData);
@@ -148,6 +151,19 @@ export async function updateProduct(
     return formActionError({ slug: "این نامک قبلاً استفاده شده است." }, formData);
   }
 
+  const urlPaths = [`/products/${existing.slug}`, `/products/${fields.slug}`];
+  if (
+    !(await applyUrlPolicy({
+      entity: "product",
+      id,
+      oldPaths: urlPaths,
+      newPaths: [`/products/${fields.slug}`, `/products/${fields.slug}`],
+      gone: existing.active && !fields.active,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
+  }
+
   const resolvedVideos = await withResolvedVideoThumbnails(videos);
 
   await prisma.product.update({
@@ -165,10 +181,7 @@ export async function updateProduct(
     },
   });
 
-  revalidateProductPages(existing.slug);
-  if (existing.slug !== fields.slug) {
-    revalidateProductPages(fields.slug);
-  }
+  revalidateLocalePaths(urlPaths);
   redirect("/admin/products");
 }
 
@@ -178,6 +191,13 @@ export async function deleteProduct(id: string): Promise<void> {
     where: { id },
     select: { slug: true },
   });
+  if (!product) return;
+  await applyUrlPolicy({
+    entity: "product",
+    id,
+    oldPaths: [`/products/${product.slug}`],
+    gone: true,
+  });
   await prisma.product.delete({ where: { id } });
-  revalidateProductPages(product?.slug);
+  revalidateProductPages(product.slug);
 }

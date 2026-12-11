@@ -15,7 +15,11 @@ export async function generateMetadata({
   const { locale } = await params;
   return {
     title: locale === "fa" ? "پرسنل" : "Team",
-    alternates: buildAlternates("/about-us/team"),
+    description:
+      locale === "fa"
+        ? "آشنایی با مربیان، پژوهشگران و اعضای تیم پیشنام و سوابق آن\u200cها در رباتیک و آموزش."
+        : "Meet the coaches, researchers and team members behind Pishnam and their robotics and teaching background.",
+    alternates: buildAlternates("/about-us/team", locale),
   };
 }
 

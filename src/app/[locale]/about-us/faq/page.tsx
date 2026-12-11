@@ -16,7 +16,11 @@ export async function generateMetadata({
   const { locale } = await params;
   return {
     title: locale === "fa" ? "سوالات متداول" : "FAQ",
-    alternates: buildAlternates("/about-us/faq"),
+    description:
+      locale === "fa"
+        ? "پاسخ به پرسش\u200cهای رایج درباره دوره\u200cها، ثبت\u200cنام، کلاس\u200cها، دانلودها و نحوه همکاری با پیشنام."
+        : "Answers to common questions about Pishnam courses, enrollment, classes, downloads and partnerships.",
+    alternates: buildAlternates("/about-us/faq", locale),
   };
 }
 

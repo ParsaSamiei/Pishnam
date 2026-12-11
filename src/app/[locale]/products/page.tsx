@@ -23,7 +23,7 @@ export async function generateMetadata({
       locale === "fa"
         ? "کیت‌ها، ربات‌ها و محصولات آموزشی پیشنام."
         : "Pishnam educational kits, robots, and products.",
-    alternates: buildAlternates("/products"),
+    alternates: buildAlternates("/products", locale),
   };
 }
 

@@ -22,6 +22,7 @@ const STATIC_PATHS = [
   "/downloads/datasheets",
   "/downloads/posters",
   "/blog",
+  "/press",
   "/sponsors",
   "/schools",
   "/careers",
@@ -36,11 +37,15 @@ function buildEntry(path: string, lastModified?: Date): MetadataRoute.Sitemap[nu
   const normalized = path === "" ? "/" : path;
   return {
     url: `${SITE_URL}${normalized}`,
-    lastModified: lastModified ?? new Date(),
+    // No lastmod for static pages: a fabricated "today" on every request tells
+    // Google nothing changed *and* wastes crawl budget. Only content-backed
+    // URLs carry a real timestamp (their Prisma updatedAt).
+    ...(lastModified ? { lastModified } : {}),
     alternates: {
       languages: {
         fa: `${SITE_URL}${normalized}`,
         en: `${SITE_URL}/en${path}`,
+        "x-default": `${SITE_URL}${normalized}`,
       },
     },
   };
@@ -66,7 +71,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       }),
       prisma.article.findMany({
         where: { publishedAt: { lte: new Date() } },
-        select: { slug: true, publishedAt: true },
+        select: { slug: true, updatedAt: true },
       }),
       prisma.softwareProduct.findMany({
         where: { active: true },
@@ -94,16 +99,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     (section) => `/downloads/${resolveDownloadSectionSlug(section)}`,
   );
 
-  const entries: MetadataRoute.Sitemap = [
-    ...STATIC_PATHS.map((path) => buildEntry(path)),
-    ...activeDownloadPaths.map((path) => buildEntry(path)),
-    ...courses.map((course) => buildEntry(`/courses/${course.slug}`, course.updatedAt)),
-    ...products.map((product) => buildEntry(`/products/${product.slug}`, product.updatedAt)),
-    ...articles.map((article) => buildEntry(`/blog/${article.slug}`, article.publishedAt)),
-    ...softwareProducts.map((product) =>
-      buildEntry(`/downloads/software/${product.slug}`, product.updatedAt),
-    ),
-    ...datasheetParts.map((part) =>
+  // Built-in download sections also appear in STATIC_PATHS; emitting the same
+  // <loc> twice is a validation warning in Search Console, so dedupe by path.
+  const seen = new Set<string>();
+  const add = (entry: MetadataRoute.Sitemap[number]) => {
+    const path = new URL(entry.url).pathname;
+    if (seen.has(path)) return;
+    seen.add(path);
+    entries.push(entry);
+  };
+  const entries: MetadataRoute.Sitemap = [];
+
+  STATIC_PATHS.forEach((path) => add(buildEntry(path)));
+  activeDownloadPaths.forEach((path) => add(buildEntry(path)));
+  courses.forEach((course) => add(buildEntry(`/courses/${course.slug}`, course.updatedAt)));
+  products.forEach((product) => add(buildEntry(`/products/${product.slug}`, product.updatedAt)));
+  articles.forEach((article) => add(buildEntry(`/blog/${article.slug}`, article.updatedAt)));
+  softwareProducts.forEach((product) =>
+    add(buildEntry(`/downloads/software/${product.slug}`, product.updatedAt)),
+  );
+  datasheetParts.forEach((part) =>
+    add(
       buildEntry(
         part.parent
           ? `/downloads/datasheets/${part.parent.slug}/${part.slug}`
@@ -111,7 +127,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         part.updatedAt,
       ),
     ),
-  ];
+  );
 
   return entries;
 }

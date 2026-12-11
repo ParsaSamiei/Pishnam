@@ -11,7 +11,11 @@ export async function generateMetadata({
   const { locale } = await params;
   return {
     title: locale === "fa" ? "حریم خصوصی" : "Privacy Policy",
-    alternates: buildAlternates("/privacy"),
+    description:
+      locale === "fa"
+        ? "چگونه پیشنام اطلاعات ارسالی شما در فرم‌های ثبت\u200cنام و تماس را ذخیره و استفاده می\u200cکند و چه حقوقی درباره آن‌ها دارید."
+        : "How Pishnam stores and uses the details you send through enrollment and contact forms, and what rights you have over them.",
+    alternates: buildAlternates("/privacy", locale),
   };
 }
 

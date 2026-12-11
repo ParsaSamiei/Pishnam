@@ -166,6 +166,11 @@ host nginx that owns `:80`/`:443`. Two constraints follow from that, and both ar
   ghcr.io complete, so a registry pull cannot reliably fetch a multi-layer image. CI builds on
   GitHub and streams the result in over SSH. Building _on_ the server is equally out — 3.8 GB of
   RAM with two other apps resident leaves no headroom for `next build`.
+- **Canonical origin is `https://pishnam.com`.** The host vhost (`infra/nginx-host.conf`) 301s
+  http→https, `www`→non-www and the bare IP→that host. It is hand-installed on the server (CI only
+  syncs `docker-compose.yml` and `infra/nginx.conf`), so a fresh box needs it copied into
+  `/etc/nginx/sites-available/pishnam` and reloaded. Keep it in sync with `SITE_URL` in
+  `.github/workflows/deploy.yml`.
 
 Analytics reuses the Umami instance the pishtalk stack already runs (`127.0.0.1:3001`, exposed at
 `/analytics` by the host nginx). One Umami instance hosts many websites, so Pishnam is registered

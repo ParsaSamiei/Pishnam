@@ -66,7 +66,7 @@ export async function generateMetadata({
     // page's own generateMetadata overrides this with its own path via
     // buildAlternates() -- see lib/i18n/alternates.ts for why a single
     // shared value here would be wrong for anything but "/".
-    alternates: buildAlternates(""),
+    alternates: buildAlternates("", locale),
     icons: {
       // No SVG icon: the exported one is ~388 KB of Illustrator path data and
       // browsers request it in preference to the tiny PNG/favicon.ico. The

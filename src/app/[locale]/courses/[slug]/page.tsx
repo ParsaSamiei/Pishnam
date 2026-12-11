@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { buildAlternates } from "@/lib/i18n/alternates";
 import Image from "next/image";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { pickLocaleField } from "@/lib/i18n/pick";
@@ -18,6 +18,7 @@ import { CoursePastResults } from "@/components/courses/course-past-results";
 import { CourseDocuments } from "@/components/courses/course-documents";
 import { CoursePhotos } from "@/components/courses/course-photos";
 import { JsonLd } from "@/components/json-ld";
+import { movedTarget } from "@/lib/url-records";
 
 async function getCourse(slug: string, locale: AppLocale) {
   return prisma.course.findUnique({
@@ -49,7 +50,7 @@ export async function generateMetadata({
   if (!translation) return {};
 
   return {
-    alternates: buildAlternates(`/courses/${slug}`),
+    alternates: buildAlternates(`/courses/${slug}`, locale),
     title: translation.title,
     description: translation.excerpt,
     openGraph: {
@@ -81,6 +82,8 @@ export default async function CourseDetailPage({
   const translation = course?.translations[0];
 
   if (!course || !translation) {
+    const moved = await movedTarget(`/courses/${slug}`, locale);
+    if (moved) permanentRedirect(moved);
     notFound();
   }
 
@@ -103,6 +106,9 @@ export default async function CourseDetailPage({
     };
   });
 
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const courseUrl = `${siteUrl}${locale === "en" ? "/en" : ""}/courses/${slug}`;
+
   return (
     <>
       <JsonLd
@@ -111,7 +117,11 @@ export default async function CourseDetailPage({
           "@type": "Course",
           name: translation.title,
           description: translation.excerpt,
-          provider: { "@type": "Organization", name: "Pishnam" },
+          image: course.coverImage,
+          url: courseUrl,
+          dateModified: course.updatedAt.toISOString(),
+          inLanguage: locale,
+          provider: { "@type": "Organization", name: "Pishnam", url: siteUrl },
         }}
       />
 

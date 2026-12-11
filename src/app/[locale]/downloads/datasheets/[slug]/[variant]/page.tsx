@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { pickLocaleField } from "@/lib/i18n/pick";
 import type { AppLocale } from "@/lib/i18n/routing";
@@ -7,6 +7,8 @@ import { buildAlternates } from "@/lib/i18n/alternates";
 import { getDatasheetVariant } from "@/lib/datasheet-parts";
 import { Link } from "@/lib/i18n/navigation";
 import { DatasheetContent } from "@/components/datasheets/datasheet-content";
+import { movedTarget } from "@/lib/url-records";
+import { BreadcrumbJsonLd } from "@/components/breadcrumb-json-ld";
 
 export async function generateMetadata({
   params,
@@ -23,7 +25,7 @@ export async function generateMetadata({
     pickLocaleField(result.variant.excerptFa, result.variant.excerptEn, appLocale) ?? undefined;
 
   return {
-    alternates: buildAlternates(`/downloads/datasheets/${slug}/${variant}`),
+    alternates: buildAlternates(`/downloads/datasheets/${slug}/${variant}`, locale),
     title,
     description,
     openGraph: {
@@ -53,14 +55,31 @@ export default async function DatasheetVariantPage({
 
   const result = await getDatasheetVariant(slug, variant);
   if (!result) {
+    const moved = await movedTarget(`/downloads/datasheets/${slug}/${variant}`, locale);
+    if (moved) permanentRedirect(moved);
     notFound();
   }
 
   const parentTitle = pickLocaleField(result.parent.titleFa, result.parent.titleEn, appLocale);
   const variantTitle = pickLocaleField(result.variant.titleFa, result.variant.titleEn, appLocale);
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const prefix = locale === "en" ? "/en" : "";
 
   return (
     <>
+      <BreadcrumbJsonLd
+        items={[
+          {
+            name: isFa ? "دیتاشیت و مستندات" : "Datasheets & Docs",
+            url: `${siteUrl}${prefix}/downloads/datasheets`,
+          },
+          {
+            name: parentTitle,
+            url: `${siteUrl}${prefix}/downloads/datasheets/${result.parent.slug}`,
+          },
+          { name: variantTitle },
+        ]}
+      />
       <nav
         aria-label={isFa ? "مسیر صفحه" : "Breadcrumb"}
         className="bg-pishnam-navy-900/95 text-pishnam-off-white/70 border-b border-white/10"

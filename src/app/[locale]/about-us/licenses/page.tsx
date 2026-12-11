@@ -26,7 +26,7 @@ export async function generateMetadata({
   const { locale } = await params;
   const isFa = locale === "fa";
   return {
-    alternates: buildAlternates("/about-us/licenses"),
+    alternates: buildAlternates("/about-us/licenses", locale),
     title: isFa ? "مجوز‌ها" : "Licenses & Permits",
     description: isFa
       ? "مجوزها و گواهی‌های رسمی پژوهشگران رباتیک پیشنام."

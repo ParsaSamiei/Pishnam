@@ -1,26 +1,18 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { datasheetPartSchema } from "@/lib/validation/datasheet-part";
-import { findDatasheetSlugConflict } from "@/lib/datasheet-parts";
+import { datasheetPublicPath, findDatasheetSlugConflict } from "@/lib/datasheet-parts";
 import { resolveAparatThumbnail } from "@/lib/aparat";
 import { requireAdminSession, formErrorFromIssues } from "@/lib/actions/admin-guard";
 import { AdminFormState, formActionError } from "@/lib/form-state";
+import { applyUrlPolicy, revalidateLocalePaths } from "@/lib/seo-actions";
 
 export type DatasheetPartFormState = AdminFormState;
 
 function revalidateDatasheetPages(paths: string[] = []) {
-  revalidatePath("/admin/datasheets");
-  revalidatePath("/downloads");
-  revalidatePath("/downloads/datasheets");
-  revalidatePath("/en/downloads");
-  revalidatePath("/en/downloads/datasheets");
-  for (const path of paths) {
-    revalidatePath(path);
-    revalidatePath(`/en${path}`);
-  }
+  revalidateLocalePaths(paths.length ? paths : ["/downloads/datasheets"]);
 }
 
 async function withResolvedVideoThumbnails(
@@ -67,6 +59,18 @@ async function resolveParentId(parentId: string | null) {
   return { ok: true as const, parent };
 }
 
+/**
+ * A family page's slug is part of every descendant URL. Return all affected
+ * paths in a stable order so applyUrlPolicy can pair each old URL with its new
+ * counterpart (parent first, then children).
+ */
+async function familyPaths(parentSlug: string, childSlugs: string[]) {
+  return [
+    `/downloads/datasheets/${parentSlug}`,
+    ...childSlugs.map((slug) => `/downloads/datasheets/${parentSlug}/${slug}`),
+  ];
+}
+
 export async function createDatasheetPart(
   _prevState: DatasheetPartFormState,
   formData: FormData,
@@ -89,6 +93,20 @@ export async function createDatasheetPart(
     return formActionError({ slug: "این نامک در این سطح قبلاً استفاده شده است." }, formData);
   }
 
+  const publicPath = datasheetPublicPath({
+    slug: fields.slug,
+    parent: parentResult.parent,
+  });
+  if (
+    !(await applyUrlPolicy({
+      entity: "datasheet",
+      newPaths: [publicPath],
+      gone: !fields.active,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
+  }
+
   const resolvedVideos = await withResolvedVideoThumbnails(videos);
 
   await prisma.datasheetPart.create({
@@ -102,12 +120,10 @@ export async function createDatasheetPart(
     },
   });
 
-  const parentSlug = parentResult.parent?.slug;
-  const publicPath = parentSlug
-    ? `/downloads/datasheets/${parentSlug}/${fields.slug}`
-    : `/downloads/datasheets/${fields.slug}`;
   revalidateDatasheetPages(
-    parentSlug ? [`/downloads/datasheets/${parentSlug}`, publicPath] : [publicPath],
+    parentResult.parent
+      ? [`/downloads/datasheets/${parentResult.parent.slug}`, publicPath]
+      : [publicPath],
   );
 
   redirect(parentId ? `/admin/datasheets/${parentId}/edit` : "/admin/datasheets");
@@ -127,7 +143,7 @@ export async function updateDatasheetPart(
 
   const existing = await prisma.datasheetPart.findUnique({
     where: { id },
-    select: { id: true, parentId: true, parent: { select: { slug: true } } },
+    select: { parentId: true, parent: { select: { slug: true } }, slug: true, active: true },
   });
   if (!existing) {
     return formActionError({ slug: "این قطعه پیدا نشد." }, formData);
@@ -144,6 +160,36 @@ export async function updateDatasheetPart(
     return formActionError({ slug: "این نامک در این سطح قبلاً استفاده شده است." }, formData);
   }
 
+  const childSlugs = existing.parentId
+    ? []
+    : (
+        await prisma.datasheetPart.findMany({
+          where: { parentId: id },
+          select: { slug: true },
+        })
+      ).map((child) => child.slug);
+
+  const oldPaths = existing.parentId
+    ? [datasheetPublicPath({ slug: existing.slug, parent: existing.parent })]
+    : await familyPaths(existing.slug, childSlugs);
+  const newPaths = existing.parentId
+    ? [datasheetPublicPath({ slug: fields.slug, parent: existing.parent })]
+    : await familyPaths(fields.slug, childSlugs);
+
+  if (
+    !(await applyUrlPolicy({
+      entity: "datasheet",
+      id,
+      oldPaths,
+      newPaths,
+      // Deactivating a family hides its children too (both public pages query
+      // active: true on the part and its parent), so all of them get a 410.
+      gone: existing.active && !fields.active,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
+  }
+
   const resolvedVideos = await withResolvedVideoThumbnails(videos);
 
   await prisma.datasheetPart.update({
@@ -157,13 +203,7 @@ export async function updateDatasheetPart(
     },
   });
 
-  const parentSlug = existing.parent?.slug;
-  const publicPath = parentSlug
-    ? `/downloads/datasheets/${parentSlug}/${fields.slug}`
-    : `/downloads/datasheets/${fields.slug}`;
-  revalidateDatasheetPages(
-    parentSlug ? [`/downloads/datasheets/${parentSlug}`, publicPath] : [publicPath],
-  );
+  revalidateDatasheetPages([...oldPaths, ...newPaths]);
 
   redirect(existing.parentId ? `/admin/datasheets/${existing.parentId}/edit` : "/admin/datasheets");
 }
@@ -174,13 +214,23 @@ export async function deleteDatasheetPart(id: string): Promise<void> {
     where: { id },
     select: { parentId: true, slug: true, parent: { select: { slug: true } } },
   });
+  if (!part) return;
+
+  // DatasheetPart children cascade on delete, so collect their paths first:
+  // every descendant URL needs a 410, not just the family page.
+  const children = part.parentId
+    ? []
+    : (
+        await prisma.datasheetPart.findMany({
+          where: { parentId: id },
+          select: { slug: true },
+        })
+      ).map((child) => child.slug);
+  const paths = part.parentId
+    ? [datasheetPublicPath({ slug: part.slug, parent: part.parent })]
+    : await familyPaths(part.slug, children);
+
+  await applyUrlPolicy({ entity: "datasheet", id, oldPaths: paths, gone: true });
   await prisma.datasheetPart.delete({ where: { id } });
-  const paths: string[] = [];
-  if (part?.parent) {
-    paths.push(`/downloads/datasheets/${part.parent.slug}`);
-    paths.push(`/downloads/datasheets/${part.parent.slug}/${part.slug}`);
-  } else if (part) {
-    paths.push(`/downloads/datasheets/${part.slug}`);
-  }
   revalidateDatasheetPages(paths);
 }

@@ -16,7 +16,7 @@ export async function generateMetadata({
   const { locale } = await params;
   const isFa = locale === "fa";
   return {
-    alternates: buildAlternates("/downloads/software"),
+    alternates: buildAlternates("/downloads/software", locale),
     title: isFa ? SOFTWARE_DOWNLOAD_TILE.labelFa : SOFTWARE_DOWNLOAD_TILE.labelEn,
   };
 }

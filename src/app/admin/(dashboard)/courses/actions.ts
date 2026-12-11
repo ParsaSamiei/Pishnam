@@ -1,27 +1,18 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { courseSchema } from "@/lib/validation/course";
 import { resolveAparatThumbnail } from "@/lib/aparat";
 import { requireAdminSession, formErrorFromIssues } from "@/lib/actions/admin-guard";
 import { AdminFormState, formActionError } from "@/lib/form-state";
+import { applyUrlPolicy, revalidateLocalePaths } from "@/lib/seo-actions";
 
 export type CourseFormState = AdminFormState;
 
 function revalidateCoursePages(slug?: string) {
-  revalidatePath("/admin/courses");
-  revalidatePath("/courses");
-  revalidatePath("/en/courses");
-  if (slug) {
-    revalidatePath(`/courses/${slug}`);
-    revalidatePath(`/en/courses/${slug}`);
-  }
-  revalidatePath("/");
-  revalidatePath("/en");
-  revalidatePath("/enroll");
-  revalidatePath("/en/enroll");
+  revalidateLocalePaths(slug ? [`/courses/${slug}`] : ["/courses"]);
+  revalidateLocalePaths(["/enroll"]);
 }
 
 async function resolveCourseVideoFields({
@@ -118,6 +109,16 @@ export async function createCourse(
     return formActionError({ slug: "این نامک قبلاً استفاده شده است." }, formData);
   }
 
+  if (
+    !(await applyUrlPolicy({
+      entity: "course",
+      newPaths: [`/courses/${courseFields.slug}`],
+      gone: !courseFields.active,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
+  }
+
   const videoFields = await resolveCourseVideoFields({ aparatUrl, hostedVideo, videoThumbnail });
 
   await prisma.course.create({
@@ -193,9 +194,30 @@ export async function updateCourse(
     ...courseFields
   } = parsed.data;
 
+  const existing = await prisma.course.findUnique({
+    where: { id },
+    select: { slug: true, active: true },
+  });
+  if (!existing) {
+    return formActionError({ slug: "دوره یافت نشد." }, formData);
+  }
+
   const slugOwner = await prisma.course.findUnique({ where: { slug: courseFields.slug } });
   if (slugOwner && slugOwner.id !== id) {
     return formActionError({ slug: "این نامک قبلاً استفاده شده است." }, formData);
+  }
+
+  const urlPaths = [`/courses/${existing.slug}`, `/courses/${courseFields.slug}`];
+  if (
+    !(await applyUrlPolicy({
+      entity: "course",
+      id,
+      oldPaths: urlPaths,
+      newPaths: [`/courses/${courseFields.slug}`, `/courses/${courseFields.slug}`],
+      gone: existing.active && !courseFields.active,
+    }))
+  ) {
+    return formActionError({ slug: "این نامک قبلاً به آدرس دیگری هدایت می‌شود." }, formData);
   }
 
   const videoFields = await resolveCourseVideoFields({ aparatUrl, hostedVideo, videoThumbnail });
@@ -261,12 +283,21 @@ export async function updateCourse(
     },
   });
 
-  revalidateCoursePages(courseFields.slug);
+  revalidateLocalePaths(urlPaths);
+  revalidateLocalePaths(["/enroll"]);
   redirect("/admin/courses");
 }
 
 export async function deleteCourse(id: string): Promise<void> {
   await requireAdminSession();
+  const course = await prisma.course.findUnique({ where: { id }, select: { slug: true } });
+  if (!course) return;
+  await applyUrlPolicy({
+    entity: "course",
+    id,
+    oldPaths: [`/courses/${course.slug}`],
+    gone: true,
+  });
   await prisma.course.delete({ where: { id } });
   revalidateCoursePages();
 }

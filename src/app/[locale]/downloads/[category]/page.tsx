@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { Download, ExternalLink } from "lucide-react";
 import { prisma } from "@/lib/prisma";
@@ -14,6 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { TiltCard } from "@/components/motion/tilt-card";
 import { CardHoverRule, cardHoverClass, cardHoverIconClass } from "@/components/motion/card-hover";
 import { cn } from "@/lib/utils";
+import { movedTarget } from "@/lib/url-records";
 
 export async function generateMetadata({
   params,
@@ -27,7 +28,7 @@ export async function generateMetadata({
   if (config) {
     return {
       title: downloadCategoryLabel(category, appLocale),
-      alternates: buildAlternates(`/downloads/${category}`),
+      alternates: buildAlternates(`/downloads/${category}`, locale),
     };
   }
 
@@ -35,7 +36,7 @@ export async function generateMetadata({
   if (section?.sectionType === "CUSTOM") {
     return {
       title: downloadSectionTitle(section, appLocale),
-      alternates: buildAlternates(`/downloads/${category}`),
+      alternates: buildAlternates(`/downloads/${category}`, locale),
     };
   }
 
@@ -69,6 +70,8 @@ export default async function DownloadCategoryPage({
 
   const section = await findDownloadSectionBySlug(category);
   if (!section || section.sectionType !== "CUSTOM") {
+    const moved = await movedTarget(`/downloads/${category}`, locale);
+    if (moved) permanentRedirect(moved);
     notFound();
   }
 

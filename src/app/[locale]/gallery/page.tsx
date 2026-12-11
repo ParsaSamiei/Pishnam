@@ -18,7 +18,7 @@ export async function generateMetadata({
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "gallery.meta" });
   return {
-    alternates: buildAlternates("/gallery"),
+    alternates: buildAlternates("/gallery", locale),
     title: t("title"),
     description: t("description"),
   };

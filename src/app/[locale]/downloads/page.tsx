@@ -19,7 +19,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   return {
-    alternates: buildAlternates("/downloads"),
+    alternates: buildAlternates("/downloads", locale),
     title: locale === "fa" ? "مرکز دانلود" : "Download Center",
     description:
       locale === "fa"
